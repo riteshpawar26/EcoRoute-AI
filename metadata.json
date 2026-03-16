@@ -1,0 +1,8 @@
+{
+  "name": "EcoRoute AI new",
+  "description": "Smart mobility platform for eco-friendly route optimization, fuel monitoring, and AI-powered travel assistance.",
+  "requestFramePermissions": [
+    "geolocation",
+    "camera"
+  ]
+}

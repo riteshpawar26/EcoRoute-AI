@@ -1,0 +1,88 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Fields:
+    //   - uid: string (required)
+    //   - username: string (required)
+    //   - email: string (optional)
+    //   - role: string (required, enum: ['admin', 'driver', 'passenger'])
+    //   - currentLocation: map (lat: number, lng: number, timestamp: string)
+    //   - lastActive: string
+    //
+    // Collection: trips
+    // Fields:
+    //   - tripId: string (required)
+    //   - driverId: string (required)
+    //   - passengerIds: list (strings)
+    //   - status: string (required, enum: ['active', 'completed', 'cancelled'])
+    //   - startLocation: string
+    //   - endLocation: string
+    //   - currentLocation: map (lat: number, lng: number)
+    //   - sosAlert: bool
+    //   - createdAt: timestamp
+    //   - updatedAt: timestamp
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+          (request.auth.token.email == "dahakeamrita@gmail.com" && request.auth.token.email_verified == true));
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function isValidUser(data) {
+      return data.uid is string &&
+             data.username is string && data.username.size() < 100 &&
+             data.role in ['admin', 'driver', 'passenger'];
+    }
+
+    function isValidTrip(data) {
+      return data.tripId is string &&
+             data.driverId is string &&
+             data.status in ['active', 'completed', 'cancelled'] &&
+             (!('sosAlert' in data) || data.sosAlert is bool);
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isOwner(userId) && isValidUser(request.resource.data) && (request.resource.data.role != 'admin' || isAdmin());
+      allow update: if isAuthenticated() && (isOwner(userId) || isAdmin()) && isValidUser(request.resource.data) && (request.resource.data.role == resource.data.role || isAdmin());
+    }
+
+    match /trips/{tripId} {
+      allow read: if isAuthenticated(); // For live sharing, we might need public read, but user asked for "opposite person" which implies auth or shared link
+      allow create: if isAuthenticated() && isValidTrip(request.resource.data);
+      allow update: if isAuthenticated() && (request.auth.uid == resource.data.driverId || request.auth.uid in resource.data.passengerIds || isAdmin()) && isValidTrip(request.resource.data);
+      allow delete: if isAdmin();
+    }
+    
+    match /{path=**} {
+      allow read, write: if false;
+    }
+  }
+}
